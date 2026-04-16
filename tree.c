@@ -202,3 +202,24 @@ static int cmp_entry_ptrs(const void *a, const void *b) {
     return strcmp((*(IndexEntry **)a)->path, (*(IndexEntry **)b)->path);
 }
 
+int tree_from_index(ObjectID *id_out) {
+    Index index;
+    if (index_load(&index) != 0) return -1;
+
+    if (index.count == 0) {
+        // Empty index — write an empty tree
+        Tree empty; empty.count = 0;
+        void *data; size_t len;
+        if (tree_serialize(&empty, &data, &len) != 0) return -1;
+        int rc = object_write(OBJ_TREE, data, len, id_out);
+        free(data);
+        return rc;
+    }
+
+    // Sort entries by path so subdirectory grouping works correctly
+    IndexEntry *ptrs[MAX_INDEX_ENTRIES];
+    for (int i = 0; i < index.count; i++) ptrs[i] = &index.entries[i];
+    qsort(ptrs, (size_t)index.count, sizeof(IndexEntry *), cmp_entry_ptrs);
+
+    return write_tree_level(ptrs, index.count, "", 0, id_out);
+}
