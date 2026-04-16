@@ -193,4 +193,38 @@ int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_
         free(buf); fclose(f); return -1;
     }
     fclose(f);
+    // Step 3: verify integrity — rehash and compare to filename
+    ObjectID actual;
+    compute_hash(buf, (size_t)file_size, &actual);
+    if (memcmp(actual.hash, id->hash, HASH_SIZE) != 0) {
+        free(buf); return -1;   // corruption detected
+    }
+
+    // Step 4: parse header — find the '\0' separating header from data
+    uint8_t *null_pos = memchr(buf, '\0', (size_t)file_size);
+    if (!null_pos) { free(buf); return -1; }
+
+    // Step 5: extract type string
+    char type_str[16] = {0};
+    char *space = memchr(buf, ' ', null_pos - buf);
+    if (!space) { free(buf); return -1; }
+    size_t type_len = (size_t)(space - (char *)buf);
+    if (type_len >= sizeof(type_str)) { free(buf); return -1; }
+    memcpy(type_str, buf, type_len);
+
+    if      (strcmp(type_str, "blob")   == 0) *type_out = OBJ_BLOB;
+    else if (strcmp(type_str, "tree")   == 0) *type_out = OBJ_TREE;
+    else if (strcmp(type_str, "commit") == 0) *type_out = OBJ_COMMIT;
+    else { free(buf); return -1; }
+    
+    // Step 6: copy data portion (after the '\0') to output
+    uint8_t *data_start = null_pos + 1;
+    size_t data_len = (size_t)file_size - (size_t)(data_start - buf);
+    *data_out = malloc(data_len);
+    if (!*data_out) { free(buf); return -1; }
+    memcpy(*data_out, data_start, data_len);
+    *len_out = data_len;
+
+    free(buf);
+    return 0;
    }
