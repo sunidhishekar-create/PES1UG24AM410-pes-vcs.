@@ -162,31 +162,23 @@ int index_load(Index *index) {
 static int cmp_index_entries(const void *a, const void *b) {
     return strcmp(((const IndexEntry *)a)->path, ((const IndexEntry *)b)->path);
 }
-// Save the index to .pes/index atomically.
-//
-// HINTS - Useful functions and syscalls:
-//   - qsort                            : sorting the entries array by path
-//   - fopen (with "w"), fprintf        : writing to the temporary file
-//   - hash_to_hex                      : converting ObjectID for text output
-//   - fflush, fileno, fsync, fclose    : flushing userspace buffers and syncing to disk
-//   - rename                           : atomically moving the temp file over the old index
-//
-// Returns 0 on success, -1 on error.
-int index_save(const Index *index) {
-    // Make a mutable copy to sort
-    Index sorted = *index;
-    qsort(sorted.entries, (size_t)sorted.count, sizeof(IndexEntry), cmp_index_entries);
 
-    // Write to a temp file first
+int index_save(const Index *index) {
+    // Heap-allocate the sorted copy to avoid stack overflow
+    Index *sorted = malloc(sizeof(Index));
+    if (!sorted) return -1;
+    memcpy(sorted, index, sizeof(Index));
+    
+    qsort(sorted->entries, (size_t)sorted->count, sizeof(IndexEntry), cmp_index_entries);
+    
     char tmp_path[256];
     snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", INDEX_FILE);
-
     FILE *f = fopen(tmp_path, "w");
-    if (!f) return -1;
-
+    if (!f) { free(sorted); return -1; }
+    
     char hex[HASH_HEX_SIZE + 1];
-    for (int i = 0; i < sorted.count; i++) {
-        const IndexEntry *e = &sorted.entries[i];
+    for (int i = 0; i < sorted->count; i++) {
+        const IndexEntry *e = &sorted->entries[i];
         hash_to_hex(&e->hash, hex);
         fprintf(f, "%o %s %llu %u %s\n",
                 e->mode,
@@ -194,29 +186,18 @@ int index_save(const Index *index) {
                 (unsigned long long)e->mtime_sec,
                 e->size,
                 e->path);
-                }
-
-    // Flush userspace buffer, sync to disk, then atomic rename
+    }
     fflush(f);
     fsync(fileno(f));
     fclose(f);
+    
+    int ret = rename(tmp_path, INDEX_FILE);
+    free(sorted);
+    return ret;
+} 
 
-    return rename(tmp_path, INDEX_FILE);
-}
-
-
-// Stage a file for the next commit.
-//
-// HINTS - Useful functions and syscalls:
-//   - fopen, fread, fclose             : reading the target file's contents
-//   - object_write                     : saving the contents as OBJ_BLOB
-//   - stat / lstat                     : getting file metadata (size, mtime, mode)
-//   - index_find                       : checking if the file is already staged
-//
-// Returns 0 on success, -1 on error.
 // Forward declaration from object.c
 int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out);
-
 
 int index_add(Index *index, const char *path) {
     // Step 1: read file contents
@@ -239,7 +220,7 @@ int index_add(Index *index, const char *path) {
     ObjectID blob_id;
     if (object_write(OBJ_BLOB, buf, (size_t)file_size, &blob_id) != 0) {
         free(buf); return -1;
-        }
+    }
     free(buf);
 
     // Step 3: get file metadata (mtime, size, mode)
@@ -256,7 +237,7 @@ int index_add(Index *index, const char *path) {
         existing->size     = (uint32_t)st.st_size;
         existing->mode     = mode;
     } else {
-    // Add new entry
+        // Add new entry
         if (index->count >= MAX_INDEX_ENTRIES) return -1;
         IndexEntry *e = &index->entries[index->count++];
         e->hash      = blob_id;
@@ -270,3 +251,4 @@ int index_add(Index *index, const char *path) {
     // Step 5: persist the index
     return index_save(index);
 }
+  
