@@ -135,12 +135,33 @@ int index_status(const Index *index) {
 //
 // Returns 0 on success, -1 on error.
 int index_load(Index *index) {
-    // TODO: Implement index loading
-    // (See Lab Appendix for logical steps)
-    (void)index;
-    return -1;
+    index->count = 0;
+
+    FILE *f = fopen(INDEX_FILE, "r");
+    if (!f) return 0;   // No index file yet = empty index, not an error
+
+    char hex[HASH_HEX_SIZE + 1];
+    while (index->count < MAX_INDEX_ENTRIES) {
+        IndexEntry *e = &index->entries[index->count];
+        int scanned = fscanf(f, "%o %64s %llu %u %511s\n",
+                             &e->mode,
+                             hex,
+                             (unsigned long long *)&e->mtime_sec,
+                             &e->size,
+                             e->path);
+        if (scanned != 5) break;
+        if (hex_to_hash(hex, &e->hash) != 0) break;
+        index->count++;
+    }
+
+    fclose(f);
+    return 0;
 }
 
+// Comparison for qsort — sorts IndexEntry array by path
+static int cmp_index_entries(const void *a, const void *b) {
+    return strcmp(((const IndexEntry *)a)->path, ((const IndexEntry *)b)->path);
+}
 // Save the index to .pes/index atomically.
 //
 // HINTS - Useful functions and syscalls:
