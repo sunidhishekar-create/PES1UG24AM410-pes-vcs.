@@ -94,11 +94,29 @@ int object_exists(const ObjectID *id) {
 //
 // Returns 0 on success, -1 on error.
 int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out) {
-    // TODO: Implement
-    (void)type; (void)data; (void)len; (void)id_out;
-    return -1;
-}
+    // Step 1: build header string
+    const char *type_str = (type == OBJ_BLOB) ? "blob" :
+                           (type == OBJ_TREE) ? "tree" : "commit";
+    char header[64];
+    int hlen = snprintf(header, sizeof(header), "%s %zu", type_str, len);
+    // +1 to include the '\0' byte that terminates the header
+    size_t full_len = (size_t)hlen + 1 + len;
 
+    // Step 2: assemble full object = header + '\0' + data
+    uint8_t *full = malloc(full_len);
+    if (!full) return -1;
+    memcpy(full, header, hlen + 1);   // includes the null byte
+    memcpy(full + hlen + 1, data, len);
+
+    // Step 3: compute hash of the full object
+    compute_hash(full, full_len, id_out);
+
+    // Step 4: deduplication — if it already exists, we're done
+    if (object_exists(id_out)) {
+        free(full);
+        return 0;
+    }
+   }
 // Read an object from the store.
 //
 // Steps:
