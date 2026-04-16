@@ -196,3 +196,9 @@ static int write_tree_level(IndexEntry **entries, int count,
     free(tree_data);
     return rc;
 }
+
+// Comparison function for sorting IndexEntry pointers by path
+static int cmp_entry_ptrs(const void *a, const void *b) {
+    return strcmp((*(IndexEntry **)a)->path, (*(IndexEntry **)b)->path);
+}
+
