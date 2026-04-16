@@ -200,4 +200,15 @@ int commit_create(const char *message, ObjectID *commit_id_out) {
         fprintf(stderr, "error: failed to build tree\n");
         return -1;
     }
+     // Step 2: read current HEAD as parent (may not exist for first commit)
+    c.has_parent = 0;
+    ObjectID parent_id;
+    if (head_read(&parent_id) == 0) {
+        c.parent     = parent_id;
+        c.has_parent = 1;
+    }
+    // Step 3: fill in author and timestamp
+    strncpy(c.author, pes_author(), sizeof(c.author) - 1);
+    c.author[sizeof(c.author) - 1] = '\0';
+    c.timestamp = (uint64_t)time(NULL);
 }
