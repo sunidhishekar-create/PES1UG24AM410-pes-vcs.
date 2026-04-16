@@ -211,4 +211,14 @@ int commit_create(const char *message, ObjectID *commit_id_out) {
     strncpy(c.author, pes_author(), sizeof(c.author) - 1);
     c.author[sizeof(c.author) - 1] = '\0';
     c.timestamp = (uint64_t)time(NULL);
+    
+    // Step 4: fill in message
+    strncpy(c.message, message, sizeof(c.message) - 1);
+    c.message[sizeof(c.message) - 1] = '\0';
+
+    // Step 5: serialize the commit struct to text
+    void *raw;
+    size_t raw_len;
+    if (commit_serialize(&c, &raw, &raw_len) != 0) return -1;
+    
 }
